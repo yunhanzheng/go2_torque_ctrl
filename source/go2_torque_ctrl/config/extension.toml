@@ -1,0 +1,21 @@
+[package]
+version = "0.1.0"
+category = "isaaclab"
+readme = "README.md"
+title = "Go2 Torque Control"
+author = "Go2 Torque Control contributors"
+maintainer = "Go2 Torque Control contributors"
+description = "Isaac Lab Go2 standing and flat-walking tasks with direct joint-torque control."
+repository = ""
+keywords = ["isaaclab", "go2", "reinforcement-learning", "torque-control"]
+
+[dependencies]
+"isaaclab" = {}
+"isaaclab_assets" = {}
+"isaaclab_rl" = {}
+"isaaclab_tasks" = {}
+
+[[python.module]]
+name = "go2_torque_ctrl"
+
+[isaac_lab_settings]

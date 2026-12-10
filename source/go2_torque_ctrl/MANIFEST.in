@@ -1,0 +1,3 @@
+include README.md
+recursive-include config *.toml
+recursive-include docs *.rst
