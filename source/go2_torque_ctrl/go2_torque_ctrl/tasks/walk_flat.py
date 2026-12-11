@@ -1,9 +1,12 @@
-"""Flat forward walking with stock Isaac Lab rewards and direct torque control."""
+"""Flat forward walking with direct torque control."""
 
 import gymnasium as gym
 from copy import deepcopy
 
+from isaaclab.envs import mdp
+from isaaclab.managers import RewardTermCfg, SceneEntityCfg
 from isaaclab.utils import configclass
+from isaaclab_tasks.manager_based.locomotion.velocity import mdp as locomotion_mdp
 from isaaclab_tasks.manager_based.locomotion.velocity.config.go2.flat_env_cfg import (
     UnitreeGo2FlatEnvCfg,
 )
@@ -30,6 +33,18 @@ class WalkFlatEnvCfg(StandTorqueHoldEnvCfg):
         rough = UnitreeGo2RoughEnvCfg()
         self.commands = flat.commands
         self.rewards = flat.rewards
+        self.rewards.feet_air_time.weight = 0.25
+        self.rewards.feet_slide = RewardTermCfg(
+            func=locomotion_mdp.feet_slide,
+            weight=-0.05,
+            params={
+                "sensor_cfg": SceneEntityCfg("contact_forces", body_names=".*_foot"),
+                "asset_cfg": SceneEntityCfg("robot", body_names=".*_foot"),
+            },
+        )
+        self.rewards.base_height_l2 = RewardTermCfg(
+            func=mdp.base_height_l2, weight=-15.0, params={"target_height": 0.30}
+        )
         # Keep the 187-ray height scan used by stand_torque.pt (235-D actor input),
         # while the scene itself remains the stock flat plane.
         self.scene.height_scanner = deepcopy(rough.scene.height_scanner)

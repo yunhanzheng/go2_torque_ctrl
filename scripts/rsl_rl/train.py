@@ -56,6 +56,10 @@ parser.add_argument(
     help="Initialize only the actor weights from an RSL-RL checkpoint; critic and optimizer start fresh.",
 )
 parser.add_argument(
+    "--reset_actor_std", action="store_true",
+    help="Set the warm-started actor's initial action standard deviation to 1.",
+)
+parser.add_argument(
     "--action_scale",
     type=float,
     default=None,
@@ -199,6 +203,15 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
             if not torch.isfinite(std).all() or not (std > 0).all():
                 raise ValueError("Actor checkpoint standard deviations must be finite and positive.")
             actor_state["log_std"] = std.log()
+        if args_cli.reset_actor_std:
+            actor_state = dict(actor_state)
+            if "log_std" in actor_state:
+                actor_state["log_std"] = torch.zeros_like(actor_state["log_std"])
+            elif "std" in actor_state:
+                actor_state["std"] = torch.ones_like(actor_state["std"])
+            else:
+                raise ValueError("Cannot reset standard deviation for this actor checkpoint.")
+            print("[INFO] Reset warm-started actor std to 1.0", flush=True)
         incompatible = runner.alg.actor.load_state_dict(actor_state, strict=True)
         print(f"[INFO] Initialized actor weights from {args_cli.init_actor}: {incompatible}", flush=True)
 
