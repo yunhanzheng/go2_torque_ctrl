@@ -1,5 +1,14 @@
 """List Gymnasium tasks provided by the Go2 torque extension."""
 
+import os
+import sys
+
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_PACKAGE_ROOT = os.path.join(_REPO_ROOT, "source", "go2_torque_ctrl")
+for _path in (_PACKAGE_ROOT, _REPO_ROOT):
+    if _path not in sys.path:
+        sys.path.insert(0, _path)
+
 from isaaclab.app import AppLauncher
 
 

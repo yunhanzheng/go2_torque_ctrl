@@ -10,6 +10,7 @@
 #
 # Settings can be overridden from the environment:
 #   NUM_ENVS (4096) SEED (1) ITERS (1000) BC_ITERS (agent config) ACTION_SCALE (10.0) PYTHON (python)
+#   ISAACLAB_ROOT (/path/to/IsaacLab-2.3.2) - when set, use its isaaclab.sh Python launcher
 #   CUDA_VISIBLE_DEVICES (0)
 #   EVAL_ENVS (4) EVAL_SECONDS (6.0) PD_ENVS (8) PD_SECONDS (6.0) PD_EXCITE (0.15)
 #   PD_PROBE (auto) STOCK_KP (25) STOCK_KD (0.5)
@@ -22,6 +23,12 @@ TOOLS_SCRIPTS="$SCRIPTS/tools"
 PACKAGE_ROOT="$REPO_ROOT/source/go2_torque_ctrl"
 OUTPUT_ROOT="$REPO_ROOT/outputs"
 PYTHON=${PYTHON:-python}
+if [[ -n "${ISAACLAB_ROOT:-}" ]]; then
+  ISAACLAB_PYTHON="$ISAACLAB_ROOT/isaaclab.sh"
+  PYTHON_LAUNCHER=("$ISAACLAB_PYTHON" -p)
+else
+  PYTHON_LAUNCHER=("$PYTHON")
+fi
 
 NUM_ENVS=${NUM_ENVS:-4096}
 SEED=${SEED:-1}
@@ -42,6 +49,7 @@ STOCK_KD=${STOCK_KD:-0.5}
 
 export PYTHONPATH="$PACKAGE_ROOT:$REPO_ROOT:$RSL_RL_SCRIPTS:$SCRIPTS:${PYTHONPATH:-}"
 export CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-0}
+export ISAACLAB_ROOT
 
 CMD=${1:-smoke}
 shift || true
@@ -64,7 +72,7 @@ STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 case "$CMD" in
   smoke)
     # Quick startup and action-path check.
-    exec "$PYTHON" -u "$TOOLS_SCRIPTS/smoke_test.py" --headless "$@"
+    exec "${PYTHON_LAUNCHER[@]}" -u "$TOOLS_SCRIPTS/smoke_test.py" --headless "$@"
     ;;
 
   train)
@@ -85,7 +93,7 @@ case "$CMD" in
     echo "  log      : $LOG"
 
     cd "$REPO_ROOT"
-    exec "$PYTHON" -u "$RSL_RL_SCRIPTS/train.py" \
+    exec "${PYTHON_LAUNCHER[@]}" -u "$RSL_RL_SCRIPTS/train.py" \
       --task "$TASK" \
       --agent rsl_rl_cfg_entry_point \
       --num_envs "$NUM_ENVS" --max_iterations "$ITERS" --seed "$SEED" \
@@ -102,7 +110,7 @@ case "$CMD" in
     shift || true
     TASK=$(task_of "$VARIANT")
     cd "$REPO_ROOT"
-    exec "$PYTHON" -u "$RSL_RL_SCRIPTS/play.py" \
+    exec "${PYTHON_LAUNCHER[@]}" -u "$RSL_RL_SCRIPTS/play.py" \
       --task "$TASK" \
       --checkpoint "$CHECKPOINT" \
       --label "$VARIANT" \
@@ -133,7 +141,7 @@ case "$CMD" in
 
     cd "$REPO_ROOT"
     # Keep behavior-cloning artifacts under this project's output tree.
-    exec "$PYTHON" -u "$RSL_RL_SCRIPTS/bc_train.py" \
+    exec "${PYTHON_LAUNCHER[@]}" -u "$RSL_RL_SCRIPTS/bc_train.py" \
       --task "$TASK" \
       --num_envs "$NUM_ENVS" --seed "$SEED" "${ARGS[@]}" \
       --output_dir "$BC_OUT" \
@@ -152,7 +160,7 @@ case "$CMD" in
     shift || true
     TASK=$(task_of "$VARIANT")
     cd "$REPO_ROOT"
-    exec "$PYTHON" -u "$RSL_RL_SCRIPTS/identify_pd.py" \
+    exec "${PYTHON_LAUNCHER[@]}" -u "$RSL_RL_SCRIPTS/identify_pd.py" \
       --task "$TASK" \
       --checkpoint "$CHECKPOINT" \
       --num_envs "$PD_ENVS" \
@@ -174,7 +182,7 @@ case "$CMD" in
       echo "No summary.json found under $OUTPUT_ROOT/force_eval - run 'eval' first." >&2
       exit 1
     fi
-    exec "$PYTHON" -u "$TOOLS_SCRIPTS/compare_force.py" "${ARGS[@]}" --out "$OUTPUT_ROOT/force_eval/compare" "$@"
+    exec "${PYTHON_LAUNCHER[@]}" -u "$TOOLS_SCRIPTS/compare_force.py" "${ARGS[@]}" --out "$OUTPUT_ROOT/force_eval/compare" "$@"
     ;;
 
   *)

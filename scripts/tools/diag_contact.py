@@ -56,10 +56,11 @@ import torch
 
 from rsl_rl.runners import OnPolicyRunner
 
-from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper, handle_deprecated_rsl_rl_cfg
+from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper
 
 import go2_torque_ctrl.tasks.config  # noqa: F401  (registers the tasks)
 from go2_torque_ctrl.utils.eval_common import play_overrides
+from go2_torque_ctrl.utils.rsl_rl_compat import load_runner_checkpoint, normalize_runner_cfg
 
 from isaaclab_tasks.utils.hydra import hydra_task_config
 
@@ -83,7 +84,7 @@ def _never(env, **kwargs) -> torch.Tensor:
 
 @hydra_task_config(args_cli.task, args_cli.agent)
 def main(env_cfg, agent_cfg):
-    agent_cfg = handle_deprecated_rsl_rl_cfg(agent_cfg, metadata.version("rsl-rl-lib"))
+    agent_cfg = normalize_runner_cfg(agent_cfg, metadata.version("rsl-rl-lib"))
     play_overrides(env_cfg, num_envs=1, seed=args_cli.seed, device=args_cli.device, warmup=0.5, duration=6.0)
 
     env = gym.make(args_cli.task, cfg=env_cfg)
@@ -92,7 +93,7 @@ def main(env_cfg, agent_cfg):
 
     runner_kwargs = {"log_dir": _HERE, "device": str(env.device)}
     runner = OnPolicyRunner(env, agent_cfg.to_dict(), **runner_kwargs)
-    runner.load(args_cli.checkpoint)
+    load_runner_checkpoint(runner, args_cli.checkpoint)
     policy = runner.get_inference_policy(device=env.device)
 
     # --- what each sensor tracks, and what each termination term keys off ---------------------

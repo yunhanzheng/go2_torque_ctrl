@@ -104,7 +104,7 @@ from isaaclab.envs import (
 from isaaclab.utils.dict import print_dict
 from isaaclab.utils.io import dump_yaml
 
-from isaaclab_rl.rsl_rl import RslRlBaseRunnerCfg, RslRlVecEnvWrapper, handle_deprecated_rsl_rl_cfg
+from isaaclab_rl.rsl_rl import RslRlBaseRunnerCfg, RslRlVecEnvWrapper
 
 # Registers the four V56 tasks (two official-rate arms, two at the physics rate).
 import go2_torque_ctrl.tasks.config  # noqa: F401
@@ -112,6 +112,7 @@ from go2_torque_ctrl.tasks.go2_flat_torque import TASK_ID as GO2_FLAT_TORQUE_TAS
 from go2_torque_ctrl.tasks.stand_torque_hold import TASK_ID as STAND_TORQUE_HOLD_TASK_ID
 from go2_torque_ctrl.tasks.stand_pos_joint_deviation import TASK_ID as STAND_POS_JOINT_DEVIATION_TASK_ID
 from go2_torque_ctrl.tasks.walk_flat import TASK_ID as WALK_FLAT_TASK_ID
+from go2_torque_ctrl.utils.rsl_rl_compat import load_actor_checkpoint, normalize_runner_cfg
 
 import isaaclab_tasks  # noqa: F401
 from isaaclab_tasks.utils.hydra import hydra_task_config
@@ -149,7 +150,7 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         else:
             print("[INFO] --action_scale ignored: position-control task", flush=True)
 
-    agent_cfg = handle_deprecated_rsl_rl_cfg(agent_cfg, installed_version)
+    agent_cfg = normalize_runner_cfg(agent_cfg, installed_version)
 
     env_cfg.seed = agent_cfg.seed
     env_cfg.sim.device = args_cli.device if args_cli.device is not None else env_cfg.sim.device
@@ -193,27 +194,10 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=log_dir, device=agent_cfg.device)
 
     if args_cli.init_actor:
-        checkpoint = torch.load(args_cli.init_actor, map_location="cpu", weights_only=False)
-        actor_state = checkpoint.get("actor_state_dict")
-        if actor_state is None:
-            actor_state = checkpoint.get("model_state_dict", checkpoint)
-        if "log_std" in runner.alg.actor.state_dict() and "std" in actor_state and "log_std" not in actor_state:
-            actor_state = dict(actor_state)
-            std = actor_state.pop("std")
-            if not torch.isfinite(std).all() or not (std > 0).all():
-                raise ValueError("Actor checkpoint standard deviations must be finite and positive.")
-            actor_state["log_std"] = std.log()
+        load_actor_checkpoint(runner, args_cli.init_actor, reset_std=args_cli.reset_actor_std)
         if args_cli.reset_actor_std:
-            actor_state = dict(actor_state)
-            if "log_std" in actor_state:
-                actor_state["log_std"] = torch.zeros_like(actor_state["log_std"])
-            elif "std" in actor_state:
-                actor_state["std"] = torch.ones_like(actor_state["std"])
-            else:
-                raise ValueError("Cannot reset standard deviation for this actor checkpoint.")
             print("[INFO] Reset warm-started actor std to 1.0", flush=True)
-        incompatible = runner.alg.actor.load_state_dict(actor_state, strict=True)
-        print(f"[INFO] Initialized actor weights from {args_cli.init_actor}: {incompatible}", flush=True)
+        print(f"[INFO] Initialized actor weights from {args_cli.init_actor}", flush=True)
 
     runner.add_git_repo_to_log(__file__)
     dump_yaml(os.path.join(log_dir, "params", "env.yaml"), env_cfg)

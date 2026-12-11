@@ -126,7 +126,7 @@ import torch
 
 from rsl_rl.runners import OnPolicyRunner
 
-from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper, handle_deprecated_rsl_rl_cfg
+from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper
 
 import go2_torque_ctrl.tasks.config  # noqa: F401  (registers the four tasks)
 from go2_torque_ctrl.utils.bc import is_bc_checkpoint, load_bc
@@ -149,6 +149,7 @@ from go2_torque_ctrl.utils.pd_probe import (
 from go2_torque_ctrl.utils.pd_probe import print_table as print_pd_table
 from go2_torque_ctrl.utils.pd_probe import write_csv as write_pd_csv
 from go2_torque_ctrl.utils.pd_probe import write_plots as write_pd_plots
+from go2_torque_ctrl.utils.rsl_rl_compat import load_runner_checkpoint, normalize_runner_cfg
 
 from isaaclab_tasks.utils.hydra import hydra_task_config
 
@@ -253,7 +254,7 @@ def _write_plots(out_dir: str, label: str, time_s: np.ndarray, rows: dict[str, n
 @hydra_task_config(args_cli.task, args_cli.agent)
 def main(env_cfg, agent_cfg):
     installed_version = metadata.version("rsl-rl-lib")
-    agent_cfg = handle_deprecated_rsl_rl_cfg(agent_cfg, installed_version)
+    agent_cfg = normalize_runner_cfg(agent_cfg, installed_version)
 
     label = args_cli.label or args_cli.task.replace("Isaac-Go2-", "").replace("-v0", "").lower()
     out_dir = args_cli.output_dir or os.path.join(os.path.dirname(os.path.abspath(args_cli.checkpoint)), f"force_eval_{label}")
@@ -330,7 +331,7 @@ def main(env_cfg, agent_cfg):
         if agent_cfg.class_name != "OnPolicyRunner":
             raise ValueError(f"Unsupported runner class: {agent_cfg.class_name}")
         runner = OnPolicyRunner(env, agent_cfg.to_dict(), **runner_kwargs)
-        runner.load(args_cli.checkpoint)
+        load_runner_checkpoint(runner, args_cli.checkpoint)
         policy = runner.get_inference_policy(device=env.device)
 
     probe = None

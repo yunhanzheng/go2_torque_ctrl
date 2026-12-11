@@ -95,15 +95,14 @@ simulation_app = app_launcher.app
 
 """Rest everything follows."""
 
-import importlib.metadata as metadata
-
 import gymnasium as gym
+import importlib.metadata as metadata
 import numpy as np
 import torch
 
 from rsl_rl.runners import OnPolicyRunner
 
-from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper, handle_deprecated_rsl_rl_cfg
+from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper
 
 import go2_torque_ctrl.tasks.config  # noqa: F401  (registers the four tasks)
 from go2_torque_ctrl.tasks.actions import DirectTorqueAction
@@ -116,6 +115,7 @@ from go2_torque_ctrl.utils.eval_common import (
     summarise_force,
 )
 from go2_torque_ctrl.tasks.metrics import TORQUE_LIMIT_NM
+from go2_torque_ctrl.utils.rsl_rl_compat import load_runner_checkpoint, normalize_runner_cfg
 from go2_torque_ctrl.utils.pd_fit import (
     FIT_MODELS,
     fit_models,
@@ -319,8 +319,7 @@ def _write_plots(out_dir: str, joint_names, rows: dict[str, np.ndarray], gains, 
 
 @hydra_task_config(args_cli.task, args_cli.agent)
 def main(env_cfg, agent_cfg):
-    installed_version = metadata.version("rsl-rl-lib")
-    agent_cfg = handle_deprecated_rsl_rl_cfg(agent_cfg, installed_version)
+    agent_cfg = normalize_runner_cfg(agent_cfg, metadata.version("rsl-rl-lib"))
 
     out_dir = args_cli.output_dir or os.path.join(os.path.dirname(os.path.abspath(args_cli.checkpoint)), "pd_eval")
     os.makedirs(out_dir, exist_ok=True)
@@ -362,7 +361,7 @@ def main(env_cfg, agent_cfg):
         if agent_cfg.class_name != "OnPolicyRunner":
             raise ValueError(f"Unsupported runner class: {agent_cfg.class_name}")
         runner = OnPolicyRunner(env, agent_cfg.to_dict(), **runner_kwargs)
-        runner.load(args_cli.checkpoint)
+        load_runner_checkpoint(runner, args_cli.checkpoint)
         policy = runner.get_inference_policy(device=env.device)
 
     warmup_steps = int(round(args_cli.warmup / step_dt))

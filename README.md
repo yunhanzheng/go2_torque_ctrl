@@ -14,10 +14,14 @@ Local training data and artifacts live in `logs/rsl_rl/`, `outputs/`, and `recor
 
 ## Install and list tasks
 
-From this repository's root, use the Python environment of your Isaac Lab installation:
+Use the official Isaac Lab checkout that matches the installed Isaac Sim. The current local setup
+uses the upstream `v2.3.2` tag with Isaac Sim 5.1 and Python 3.11. The Go2 standing and flat-walking
+tasks remain an editable extension in this repository; they are registered alongside Isaac Lab's
+built-in Go2 flat and rough tasks.
 
 ```bash
-ISAACLAB_ROOT=/path/to/IsaacLab
+ISAACLAB_ROOT=/path/to/IsaacLab-2.3.2
+source /path/to/isaaclab232/bin/activate  # Isaac Lab / Isaac Sim Python environment
 "$ISAACLAB_ROOT/isaaclab.sh" -p -m pip install -e source/go2_torque_ctrl
 "$ISAACLAB_ROOT/isaaclab.sh" -p scripts/list_envs.py
 ```
