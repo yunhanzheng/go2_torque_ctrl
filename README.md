@@ -30,6 +30,7 @@ source /path/to/isaaclab232/bin/activate  # Isaac Lab / Isaac Sim Python environ
 | --- | --- |
 | `Isaac-Go2-V56-StandTorqueHold200-v0` | Standing from the default Go2 pose with direct torque control. The runner defaults to 1000 iterations. |
 | `Isaac-Go2-V56-WalkFlatTorque200-v0` | Flat walking with the official Go2 Flat rewards and velocity commands, direct torque control, and the Go2 Rough height scan for the standing checkpoint's 235-dimensional input. |
+| `Isaac-Go2-V56-WalkRoughTorque200-v0` | Official Go2 Rough environment and rewards with direct torque control; warm-start from a flat-walking checkpoint. |
 | `Isaac-Velocity-Flat-Unitree-Go2-Torque-v0` | Official Go2 Flat environment with effort actions. |
 
 The upstream configurations are installed with `isaaclab_tasks`. They reside under `isaaclab_tasks.manager_based.locomotion.velocity.config.go2`.
@@ -50,3 +51,21 @@ Use the selected `stand_torque.pt` from an existing local or BayesDL copy of thi
 ```
 
 The actor starts from the standing checkpoint. The loader converts its action standard deviations to `log_std`. The critic and optimizer start fresh, and training logs are written to `logs/rsl_rl/`.
+
+## Fine-tune the torque walking policy on rough terrain
+
+This task uses Isaac Lab's official Go2 rough scene, commands, observations, and reward table,
+with direct joint-torque actions. It warm-starts the actor from `outputs/walk_flat/walk_flat.pt`
+and starts a fresh critic and optimizer. The runner uses a 3e-4 learning rate and defaults to
+2,000 iterations.
+
+```bash
+"$ISAACLAB_ROOT/isaaclab.sh" -p scripts/rsl_rl/train.py \
+  --headless \
+  --task Isaac-Go2-V56-WalkRoughTorque200-v0 \
+  --num_envs 4096 \
+  --max_iterations 2000 \
+  --init_actor outputs/walk_flat/walk_flat.pt \
+  --logger tensorboard \
+  --run_name walk_rough_from_walk_flat_10000
+```

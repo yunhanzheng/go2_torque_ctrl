@@ -137,7 +137,7 @@ class StandPosEnvCfg(StandTaskEnvCfg):
 class StandTorqueEnvCfg(StandTaskEnvCfg):
     """Direct torque: ``tau = clamp(action_scale * a, +-23.5 N.m)``, no actuator PD."""
 
-    action_scale: float = 10.0
+    action_scale: float = 1.0
     """N.m per unit of network output; see ``actions.py`` for how to calibrate it."""
 
     def __post_init__(self):

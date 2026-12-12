@@ -97,6 +97,22 @@ parser.add_argument(
     help="Point the viewer looks at, in metres.",
 )
 parser.add_argument(
+    "--camera_follow",
+    action="store_true",
+    default=False,
+    help="Keep the recording camera centered on the robot (useful on tiled rough terrain).",
+)
+parser.add_argument(
+    "--command_vx",
+    type=float,
+    default=None,
+    help="Fix the forward velocity command and set lateral/yaw commands to zero.",
+)
+parser.add_argument("--initial_yaw", type=float, default=None, help="Fix reset yaw in radians for a heading test.")
+parser.add_argument(
+    "--target_heading_deg", type=float, default=None, help="Fix the heading target in degrees for a heading test."
+)
+parser.add_argument(
     "--video_seconds",
     type=float,
     default=None,
@@ -267,6 +283,25 @@ def main(env_cfg, agent_cfg):
         warmup=args_cli.warmup,
         duration=args_cli.duration,
     )
+    if args_cli.command_vx is not None:
+        velocity_command = env_cfg.commands.base_velocity
+        velocity_command.ranges.lin_vel_x = (args_cli.command_vx, args_cli.command_vx)
+        velocity_command.ranges.lin_vel_y = (0.0, 0.0)
+        velocity_command.ranges.ang_vel_z = (0.0, 0.0)
+        velocity_command.heading_command = False
+    if args_cli.initial_yaw is not None:
+        pose_range = env_cfg.events.reset_base.params.setdefault("pose_range", {})
+        pose_range["yaw"] = (args_cli.initial_yaw, args_cli.initial_yaw)
+    if args_cli.target_heading_deg is not None:
+        import math
+
+        velocity_command = env_cfg.commands.base_velocity
+        target_heading = math.radians(args_cli.target_heading_deg)
+        velocity_command.heading_command = True
+        velocity_command.rel_heading_envs = 1.0
+        velocity_command.ranges.heading = (target_heading, target_heading)
+        velocity_command.ranges.lin_vel_x = (args_cli.command_vx or 0.5, args_cli.command_vx or 0.5)
+        velocity_command.ranges.lin_vel_y = (0.0, 0.0)
 
     print(f"[INFO] task      : {args_cli.task}  ({label})", flush=True)
     print(f"[INFO] checkpoint: {args_cli.checkpoint}", flush=True)
@@ -287,7 +322,8 @@ def main(env_cfg, agent_cfg):
         video_folder = os.path.join(out_dir, "videos")
         # Playback has to run at the control rate or the clip is in slow motion (V55 does the same).
         env.unwrapped.metadata["render_fps"] = max(1, int(round(1.0 / physics_dt)))
-        env.unwrapped.sim.set_camera_view(eye=args_cli.camera_eye, target=args_cli.camera_target)
+        if not args_cli.camera_follow:
+            env.unwrapped.sim.set_camera_view(eye=args_cli.camera_eye, target=args_cli.camera_target)
         print(f"[INFO] video     : {video_folder} ({video_length} steps, {video_length * physics_dt:.1f} s)", flush=True)
         # Same recipe as IsaacLab's own play.py: record from step 0 for a fixed number of steps.
         video_recorder = gym.wrappers.RecordVideo(
@@ -347,6 +383,22 @@ def main(env_cfg, agent_cfg):
 
     env.reset()
     obs = env.get_observations()
+    if args_cli.target_heading_deg is not None:
+        actual_yaw = float(base_env.scene["robot"].data.heading_w[0].item())
+        command = base_env.command_manager.get_command("base_velocity")[0].detach().cpu().tolist()
+        print(
+            f"[INFO] heading test: initial_yaw={actual_yaw:.3f} rad, "
+            f"target_heading={args_cli.target_heading_deg:.1f} deg, command={command}",
+            flush=True,
+        )
+    if args_cli.video and args_cli.camera_follow:
+        # Rough terrain patches can be offset from world origin. Aim at the actual robot pose,
+        # then keep following it during playback so the fixed camera does not film empty terrain.
+        root_pos = base_env.scene["robot"].data.root_pos_w[0].detach().cpu().tolist()
+        eye_offset = [args_cli.camera_eye[i] - args_cli.camera_target[i] for i in range(3)]
+        env.unwrapped.sim.set_camera_view(
+            eye=[root_pos[i] + eye_offset[i] for i in range(3)], target=root_pos
+        )
 
     warmup_steps = int(round(args_cli.warmup / step_dt))
     recorded_steps = int(round(args_cli.duration / step_dt))
@@ -375,6 +427,11 @@ def main(env_cfg, agent_cfg):
                 if step >= warmup_steps:
                     pd_samples.append(gains)
             obs, _reward, dones, _extras = env.step(actions)
+            if args_cli.video and args_cli.camera_follow:
+                root_pos = base_env.scene["robot"].data.root_pos_w[0].detach().cpu().tolist()
+                env.unwrapped.sim.set_camera_view(
+                    eye=[root_pos[i] + eye_offset[i] for i in range(3)], target=root_pos
+                )
             # ``RslRlVecEnvWrapper.step`` has already reset the finished environments and handed
             # back the fresh observations.  Resetting a second time here only zeroes
             # ``episode_length_buf`` again, which keeps the force metrics' warm-up mask off for

@@ -112,9 +112,11 @@ from go2_torque_ctrl.tasks.go2_flat_torque import TASK_ID as GO2_FLAT_TORQUE_TAS
 from go2_torque_ctrl.tasks.stand_torque_hold import TASK_ID as STAND_TORQUE_HOLD_TASK_ID
 from go2_torque_ctrl.tasks.stand_pos_joint_deviation import TASK_ID as STAND_POS_JOINT_DEVIATION_TASK_ID
 from go2_torque_ctrl.tasks.walk_flat import TASK_ID as WALK_FLAT_TASK_ID
+from go2_torque_ctrl.tasks.walk_rough import TASK_ID as WALK_ROUGH_TASK_ID
 from go2_torque_ctrl.utils.rsl_rl_compat import load_actor_checkpoint, normalize_runner_cfg
 
 import isaaclab_tasks  # noqa: F401
+from isaaclab_tasks.utils import get_checkpoint_path
 from isaaclab_tasks.utils.hydra import hydra_task_config
 
 logger = logging.getLogger(__name__)
@@ -164,6 +166,11 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
 
     log_root_path = os.path.abspath(os.path.join("logs", "rsl_rl", agent_cfg.experiment_name))
     print(f"[INFO] Logging experiment in directory: {log_root_path}")
+    if agent_cfg.resume and args_cli.init_actor:
+        raise ValueError("Choose either --resume or --init_actor.")
+    resume_path = None
+    if agent_cfg.resume:
+        resume_path = get_checkpoint_path(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)
     log_dir = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
     if agent_cfg.run_name:
         log_dir += f"_{agent_cfg.run_name}"
@@ -193,7 +200,63 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         raise ValueError(f"Unsupported runner class: {agent_cfg.class_name}")
     runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=log_dir, device=agent_cfg.device)
 
-    if args_cli.init_actor:
+    if getattr(agent_cfg, "check_for_nan", False):
+        def _check_finite(value, label):
+            if isinstance(value, torch.Tensor) and not torch.isfinite(value).all():
+                raise FloatingPointError(f"Non-finite values in {label}.")
+            if hasattr(value, "items"):
+                for key, item in value.items():
+                    _check_finite(item, f"{label}.{key}")
+
+        def _check_actor_state(module, inputs, kwargs):
+            _check_finite(inputs[0], "actor observations")
+            for name in ("std", "log_std"):
+                if hasattr(module, name):
+                    _check_finite(getattr(module, name), f"actor {name}")
+
+        _actor_model = getattr(runner.alg, "actor", None)
+        if _actor_model is None:
+            _actor_model = runner.alg.policy.actor
+        _actor_model.register_forward_pre_hook(_check_actor_state, with_kwargs=True)
+        _process_env_step = runner.alg.process_env_step
+
+        def _checked_process_env_step(observations, rewards, dones, extras):
+            _check_finite(observations, "environment observations")
+            if isinstance(rewards, torch.Tensor) and not torch.isfinite(rewards).all():
+                reward_manager = env.unwrapped.reward_manager
+                print("[ERROR] Non-finite reward terms:", flush=True)
+                for index, name in enumerate(reward_manager._term_names):
+                    term = reward_manager._step_reward[:, index]
+                    if not torch.isfinite(term).all():
+                        finite = term[torch.isfinite(term)]
+                        finite_range = (
+                            (finite.min().item(), finite.max().item()) if finite.numel() else "none"
+                        )
+                        print(
+                            f"  {name}: nonfinite={int((~torch.isfinite(term)).sum().item())}/"
+                            f"{term.numel()} finite_range={finite_range}",
+                            flush=True,
+                        )
+                        if name == "action_rate_l2":
+                            action_manager = env.unwrapped.action_manager
+                            action = action_manager.action
+                            previous_action = action_manager.prev_action
+                            bad_ids = torch.nonzero(~torch.isfinite(term), as_tuple=False).flatten()
+                            for env_id in bad_ids[:8].tolist():
+                                print(
+                                    f"    env={env_id} action={action[env_id].detach().cpu().tolist()} "
+                                    f"prev_action={previous_action[env_id].detach().cpu().tolist()}",
+                                    flush=True,
+                                )
+            _check_finite(rewards, "environment rewards")
+            return _process_env_step(observations, rewards, dones, extras)
+
+        runner.alg.process_env_step = _checked_process_env_step
+
+    if resume_path is not None:
+        print(f"[INFO] Resuming from {resume_path}", flush=True)
+        runner.load(resume_path)
+    elif args_cli.init_actor:
         load_actor_checkpoint(runner, args_cli.init_actor, reset_std=args_cli.reset_actor_std)
         if args_cli.reset_actor_std:
             print("[INFO] Reset warm-started actor std to 1.0", flush=True)
@@ -202,6 +265,11 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     runner.add_git_repo_to_log(__file__)
     dump_yaml(os.path.join(log_dir, "params", "env.yaml"), env_cfg)
     dump_yaml(os.path.join(log_dir, "params", "agent.yaml"), agent_cfg)
+    tb2026_dir = os.path.join("logs", "tb2026")
+    if agent_cfg.logger == "tensorboard" and os.path.isdir(tb2026_dir):
+        run_link = os.path.join(tb2026_dir, os.path.basename(log_dir))
+        if not os.path.lexists(run_link):
+            os.symlink(os.path.abspath(log_dir), run_link, target_is_directory=True)
 
     # IsaacLab does not reset inside __init__ and OnPolicyRunner.learn() only calls
     # get_observations(), so the first observations would be the un-reset spawn state.
@@ -210,7 +278,10 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     runner.learn(
         num_learning_iterations=agent_cfg.max_iterations,
         init_at_random_ep_len=args_cli.task not in (
-            STAND_POS_JOINT_DEVIATION_TASK_ID, STAND_TORQUE_HOLD_TASK_ID, WALK_FLAT_TASK_ID
+            STAND_POS_JOINT_DEVIATION_TASK_ID,
+            STAND_TORQUE_HOLD_TASK_ID,
+            WALK_FLAT_TASK_ID,
+            WALK_ROUGH_TASK_ID,
         ),
     )
 

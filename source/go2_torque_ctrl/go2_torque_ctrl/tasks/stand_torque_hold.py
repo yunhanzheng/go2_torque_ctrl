@@ -4,6 +4,7 @@ import gymnasium as gym
 from isaaclab.envs import mdp
 from isaaclab.managers import RewardTermCfg, TerminationTermCfg
 from isaaclab.utils import configclass
+from isaaclab_tasks.manager_based.locomotion.velocity.config.go2.rough_env_cfg import UnitreeGo2RoughEnvCfg
 
 from .agents.rsl_rl_ppo_cfg import (
     RUN_NAME as RUN_NAME,
@@ -17,10 +18,12 @@ TASK_ID = "Isaac-Go2-V56-StandTorqueHold200-v0"
 
 @configclass
 class StandTorqueHoldEnvCfg(StandTorque200EnvCfg):
-    action_scale: float = 1.0
-
     def __post_init__(self):
         super().__post_init__()
+        rough = UnitreeGo2RoughEnvCfg()
+        self.observations.policy = rough.observations.policy
+        self.scene.height_scanner = rough.scene.height_scanner
+        self.scene.height_scanner.update_period = self.sim.dt
         self.scene.robot.init_state.pos = (0.0, 0.0, 0.325)
         self.events.reset_base.params = {"pose_range": {}, "velocity_range": {}}
         self.events.reset_robot_joints.params["position_range"] = (1.0, 1.0)

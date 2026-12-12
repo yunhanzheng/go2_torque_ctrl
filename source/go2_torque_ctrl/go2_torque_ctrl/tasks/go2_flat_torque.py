@@ -21,7 +21,7 @@ class UnitreeGo2FlatTorqueEnvCfg(UnitreeGo2FlatEnvCfg):
         self.actions.joint_pos = JointEffortActionCfg(
             asset_name=position_action.asset_name,
             joint_names=position_action.joint_names,
-            scale=1.0,
+            scale=1.0,  # N.m per unit of policy output
         )
         legs = self.scene.robot.actuators["base_legs"]
         legs.stiffness = 0.0
